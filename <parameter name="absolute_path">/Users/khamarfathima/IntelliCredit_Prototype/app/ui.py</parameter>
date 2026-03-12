@@ -1,0 +1,116 @@
+<parameter name="content">import streamlit as st
+import networkx as nx
+import matplotlib.pyplot as plt
+from models.ingestion import extract_financials
+from models.research import get_external_intelligence
+from models.scorer import calculate_credit_score, explain_credit_score
+from models.fraud_radar import evaluate as fraud_evaluate
+from models.report_gen import generate_cam_pdf
+from io import BytesIO
+
+# Force Matplotlib to use a non-interactive backend (Crucial for Mac/Streamlit)
+import matplotlib
+matplotlib.use('Agg')
+
+st.set_page_config(page_title="Intelli-Credit AI", layout="wide")
+
+st.title("🛡️ Intelli-Credit: AI Appraisal Engine")
+
+# --- SIDEBAR ---
+with st.sidebar:
+    st.header("📋 Input Data")
+    comp_name = st.text_input("Target Company Name", "Global Exports Pvt Ltd")
+    dirs = st.text_area("Director Names", "Rajesh Kumar\nAnjali Sharma")
+    uploaded = st.file_uploader("Upload Financials", type=None)
+    analyze_btn = st.button("🚀 Run AI Analysis")
+
+# --- MAIN CONTENT ---
+if analyze_btn:
+    st.success(f"Analysis for {comp_name} initiated...")
+    
+    # Extract financial data
+    fin_data = {'revenue': 10000000, 'profit': 1500000, 'debt': 3000000, 'equity': 5000000}
+    text = ""
+    
+    if uploaded:
+        fin_data = extract_financials(uploaded, uploaded.name)
+    
+    # Get external intelligence
+    intel = get_external_intelligence(comp_name)
+    
+    # Calculate credit score
+    credit_score = calculate_credit_score(fin_data, intel.get('risk_signal', 0))
+    explanation = explain_credit_score(fin_data, intel.get('risk_signal', 0))
+    
+    # Evaluate fraud risk
+    fraud_score, suspicious_entities = fraud_evaluate(fin_data, intel)
+    
+    # Display metrics
+    col1, col2, col3 = st.columns(3)
+    
+    with col1:
+        st.metric("Credit Score", f"{credit_score}/100")
+    
+    with col2:
+        fraud_label = "HIGH" if fraud_score > 70 else "MEDIUM" if fraud_score > 40 else "LOW"
+        st.metric("Fraud Risk", f"{fraud_label}", f"{fraud_score}")
+    
+    with col3:
+        recommendation = "✅ Approve" if credit_score > 60 else "❌ Reject"
+        st.metric("Recommendation", recommendation)
+    
+    # Tabs for detailed analysis
+    tab1, tab2, tab3, tab4 = st.tabs(["📊 Credit Analysis", "🚨 Fraud Radar", "🔍 Intelligence", "🕸️ Network"])
+    
+    with tab1:
+        st.subheader("Credit Score Explanation")
+        st.write(explanation)
+        st.subheader("Financial Metrics")
+        st.json(fin_data)
+    
+    with tab2:
+        st.subheader("Fraud Risk Assessment")
+        if suspicious_entities:
+            st.error("⚠️ Suspicious Entities Found:")
+            for entity in suspicious_entities:
+                st.write(f"- {entity}")
+        else:
+            st.success("✅ No suspicious entities detected")
+        
+        # Download PDF report
+        if st.button("Generate Credit Memo PDF"):
+            pdf_buffer = generate_cam_pdf({
+                "company": comp_name,
+                "score": credit_score,
+                "recommendation": "Approve" if credit_score > 60 else "Reject",
+                "fin_risk": fin_data.get('debt', 0) / max(fin_data.get('equity', 1), 1),
+                "promoter_risk": fraud_score,
+                "notes": [explanation]
+            })
+            st.download_button("Download PDF", data=pdf_buffer, file_name="Credit_Memo.pdf")
+    
+    with tab3:
+        st.subheader("External Intelligence")
+        st.json(intel)
+    
+    with tab4:
+        st.subheader("Network Relationship Map")
+        try:
+            fig, ax = plt.subplots(figsize=(8, 6))
+            G = nx.Graph()
+            G.add_node(comp_name, node_color='lightblue', node_size=1500)
+            for d in dirs.split("\n"):
+                if d.strip():
+                    G.add_node(d, node_color='lightgreen', node_size=800)
+                    G.add_edge(comp_name, d)
+            
+            pos = nx.spring_layout(G, seed=42)
+            nx.draw(G, pos, with_labels=True, ax=ax, node_color='lightblue', 
+                   node_size=1000, font_size=10, font_weight='bold')
+            st.pyplot(fig)
+        except Exception as e:
+            st.error(f"Graph Error: {e}")
+
+else:
+    st.info("👈 Fill in the company details and click 'Run AI Analysis' to start.")
+</parameter>
