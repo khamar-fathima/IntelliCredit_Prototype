@@ -47,6 +47,94 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+def _coalesce_number(value, default: float) -> float:
+    """Return a safe float for Streamlit numeric widgets."""
+    if value is None:
+        return float(default)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def _safe_option_index(options, value, fallback_value):
+    """Resolve Streamlit selectbox index from a session value."""
+    if value in options:
+        return options.index(value)
+    if fallback_value in options:
+        return options.index(fallback_value)
+    return 0
+
+
+def _hydrate_session_from_fin_data(fin_data: dict | None, *, force: bool = False) -> None:
+    """
+    Populate UI session_state keys from extracted `fin_data`.
+    This must run BEFORE widgets are created to auto-fill fields.
+    """
+    if not fin_data:
+        return
+
+    # Core financials
+    if force or 'ui_revenue' not in st.session_state:
+        st.session_state.ui_revenue = _coalesce_number(fin_data.get('revenue'), 10000000.0)
+    if force or 'ui_profit' not in st.session_state:
+        st.session_state.ui_profit = _coalesce_number(fin_data.get('profit'), 1500000.0)
+    if force or 'ui_debt' not in st.session_state:
+        st.session_state.ui_debt = _coalesce_number(fin_data.get('debt'), 3000000.0)
+    if force or 'ui_equity' not in st.session_state:
+        st.session_state.ui_equity = _coalesce_number(fin_data.get('equity'), 5000000.0)
+    if force or 'ui_assets' not in st.session_state:
+        st.session_state.ui_assets = _coalesce_number(fin_data.get('assets'), 12000000.0)
+    if force or 'ui_liabilities' not in st.session_state:
+        st.session_state.ui_liabilities = _coalesce_number(fin_data.get('liabilities'), 7000000.0)
+
+    # Company identifiers (for CIBIL/GST pages)
+    extracted_company = fin_data.get('company_name')
+    if extracted_company and (force or 'ui_company_name' not in st.session_state):
+        st.session_state.ui_company_name = str(extracted_company)
+    extracted_cin = fin_data.get('cin')
+    if extracted_cin and (force or 'ui_cin' not in st.session_state):
+        st.session_state.ui_cin = str(extracted_cin)
+    extracted_gstin = fin_data.get('gstin')
+    if extracted_gstin and (force or 'ui_gstin' not in st.session_state):
+        st.session_state.ui_gstin = str(extracted_gstin)
+
+
+def _init_credit_analysis_ui_state() -> None:
+    """
+    Ensure session_state contains defaults for Credit Analysis widgets,
+    seeded from `fin_data` when available.
+    """
+    _hydrate_session_from_fin_data(st.session_state.get('fin_data'), force=False)
+
+    # Financial defaults (manual entry form)
+    st.session_state.setdefault('ui_revenue', 10000000.0)
+    st.session_state.setdefault('ui_profit', 1500000.0)
+    st.session_state.setdefault('ui_debt', 3000000.0)
+    st.session_state.setdefault('ui_equity', 5000000.0)
+    st.session_state.setdefault('ui_assets', 12000000.0)
+    st.session_state.setdefault('ui_liabilities', 7000000.0)
+
+    # Company profile defaults
+    st.session_state.setdefault('ui_company_name', "Global Exports Pvt Ltd")
+    st.session_state.setdefault('ui_industry', "Manufacturing")
+    st.session_state.setdefault('ui_years_in_business', 10)
+    st.session_state.setdefault('ui_employees', 50)
+    st.session_state.setdefault('ui_business_type', "Private Limited")
+    st.session_state.setdefault('ui_geographic_presence', "Pan India")
+
+    # Loan proposal defaults
+    st.session_state.setdefault('ui_loan_amount', 5000000.0)
+    st.session_state.setdefault('ui_loan_purpose', "Working Capital")
+    st.session_state.setdefault('ui_loan_tenure', 36)
+    st.session_state.setdefault('ui_collateral_type', "Property")
+    st.session_state.setdefault('ui_interest_rate', 12.0)
+
+    # Credit history defaults
+    st.session_state.setdefault('ui_has_previous_loans', True)
+    st.session_state.setdefault('ui_has_defaults', False)
+    st.session_state.setdefault('ui_tax_compliance', "Compliant")
+
 
 def main():
     """Main application entry point."""
@@ -84,6 +172,9 @@ def credit_analysis_page():
     """Main credit analysis page."""
     st.header("📊 Credit Analysis")
     st.markdown("Upload financial documents and analyze creditworthiness")
+
+    # Must run before any widgets to allow auto-fill.
+    _init_credit_analysis_ui_state()
     
     # Create tabs for different input methods
     tab1, tab2 = st.tabs(["📄 Upload Documents", "✏️ Manual Entry"])
@@ -102,6 +193,10 @@ def credit_analysis_page():
                     # Extract financials from PDF
                     fin_data = ingestion.extract_financials(uploaded_file)
                     st.success("Financial data extracted successfully!")
+
+                    # Persist extracted data and hydrate UI defaults
+                    st.session_state['fin_data'] = fin_data
+                    _hydrate_session_from_fin_data(fin_data, force=True)
                     
                     # Display extracted data
                     st.subheader("Extracted Financial Data")
@@ -117,14 +212,32 @@ def credit_analysis_page():
             col1, col2 = st.columns(2)
             
             with col1:
-                revenue = st.number_input("Revenue (₹)", min_value=0.0, value=10000000.0, step=100000.0)
-                profit = st.number_input("Net Profit (₹)", min_value=0.0, value=1500000.0, step=100000.0)
-                debt = st.number_input("Total Debt (₹)", min_value=0.0, value=3000000.0, step=100000.0)
+                revenue = st.number_input(
+                    "Revenue (₹)", min_value=0.0, value=float(st.session_state.ui_revenue),
+                    step=100000.0, key="ui_revenue"
+                )
+                profit = st.number_input(
+                    "Net Profit (₹)", min_value=0.0, value=float(st.session_state.ui_profit),
+                    step=100000.0, key="ui_profit"
+                )
+                debt = st.number_input(
+                    "Total Debt (₹)", min_value=0.0, value=float(st.session_state.ui_debt),
+                    step=100000.0, key="ui_debt"
+                )
             
             with col2:
-                equity = st.number_input("Shareholder Equity (₹)", min_value=0.0, value=5000000.0, step=100000.0)
-                assets = st.number_input("Total Assets (₹)", min_value=0.0, value=12000000.0, step=100000.0)
-                liabilities = st.number_input("Total Liabilities (₹)", min_value=0.0, value=7000000.0, step=100000.0)
+                equity = st.number_input(
+                    "Shareholder Equity (₹)", min_value=0.0, value=float(st.session_state.ui_equity),
+                    step=100000.0, key="ui_equity"
+                )
+                assets = st.number_input(
+                    "Total Assets (₹)", min_value=0.0, value=float(st.session_state.ui_assets),
+                    step=100000.0, key="ui_assets"
+                )
+                liabilities = st.number_input(
+                    "Total Liabilities (₹)", min_value=0.0, value=float(st.session_state.ui_liabilities),
+                    step=100000.0, key="ui_liabilities"
+                )
             
             submit_button = st.form_submit_button("Analyze Credit")
             
@@ -139,6 +252,7 @@ def credit_analysis_page():
                 }
                 fin_data = ingestion.extract_financials(manual_data=manual_data)
                 st.session_state['fin_data'] = fin_data
+                _hydrate_session_from_fin_data(fin_data, force=True)
     
     # Company Information Section
     st.divider()
@@ -147,25 +261,41 @@ def credit_analysis_page():
     col1, col2, col3 = st.columns(3)
     
     with col1:
-        company_name = st.text_input("Company Name", value="Global Exports Pvt Ltd")
+        company_name = st.text_input("Company Name", value=st.session_state.ui_company_name, key="ui_company_name")
+
+        industry_options = [
+            "Manufacturing", "IT Services", "Healthcare", "Retail", "Construction",
+            "Textile", "Chemicals", "Pharmaceuticals", "Automobile", "Other"
+        ]
         industry = st.selectbox(
             "Industry",
-            ["Manufacturing", "IT Services", "Healthcare", "Retail", "Construction", 
-             "Textile", "Chemicals", "Pharmaceuticals", "Automobile", "Other"]
+            industry_options,
+            index=_safe_option_index(industry_options, st.session_state.ui_industry, "Manufacturing"),
+            key="ui_industry"
         )
     
     with col2:
-        years_in_business = st.number_input("Years in Business", min_value=0, value=10)
-        employees = st.number_input("Number of Employees", min_value=0, value=50)
+        years_in_business = st.number_input(
+            "Years in Business", min_value=0, value=int(st.session_state.ui_years_in_business), key="ui_years_in_business"
+        )
+        employees = st.number_input(
+            "Number of Employees", min_value=0, value=int(st.session_state.ui_employees), key="ui_employees"
+        )
     
     with col3:
+        business_type_options = ["Private Limited", "Public Limited", "LLP", "Partnership", "Sole Proprietorship"]
         business_type = st.selectbox(
             "Business Type",
-            ["Private Limited", "Public Limited", "LLP", "Partnership", "Sole Proprietorship"]
+            business_type_options,
+            index=_safe_option_index(business_type_options, st.session_state.ui_business_type, "Private Limited"),
+            key="ui_business_type"
         )
+        geo_options = ["Pan India", "Regional", "State Level", "International"]
         geographic_presence = st.selectbox(
             "Geographic Presence",
-            ["Pan India", "Regional", "State Level", "International"]
+            geo_options,
+            index=_safe_option_index(geo_options, st.session_state.ui_geographic_presence, "Pan India"),
+            key="ui_geographic_presence"
         )
     
     business_profile = {
@@ -183,23 +313,41 @@ def credit_analysis_page():
     col1, col2, col3 = st.columns(3)
     
     with col1:
-        loan_amount = st.number_input("Requested Loan Amount (₹)", min_value=0.0, value=5000000.0, step=100000.0)
+        loan_amount = st.number_input(
+            "Requested Loan Amount (₹)", min_value=0.0, value=float(st.session_state.ui_loan_amount),
+            step=100000.0, key="ui_loan_amount"
+        )
+        loan_purpose_options = [
+            "Working Capital", "Machine/Equipment Purchase", "Business Expansion",
+            "Inventory Funding", "Debt Refinancing", "Real Estate Purchase", "Other"
+        ]
         loan_purpose = st.selectbox(
             "Loan Purpose",
-            ["Working Capital", "Machine/Equipment Purchase", "Business Expansion",
-             "Inventory Funding", "Debt Refinancing", "Real Estate Purchase", "Other"]
+            loan_purpose_options,
+            index=_safe_option_index(loan_purpose_options, st.session_state.ui_loan_purpose, "Working Capital"),
+            key="ui_loan_purpose"
         )
     
     with col2:
-        loan_tenure = st.number_input("Loan Tenure (months)", min_value=1, value=36)
+        loan_tenure = st.number_input(
+            "Loan Tenure (months)", min_value=1, value=int(st.session_state.ui_loan_tenure), key="ui_loan_tenure"
+        )
+        collateral_options = [
+            "Property", "Fixed Deposits", "Stocks/Securities", "Vehicle",
+            "Machinery", "Personal Guarantee", "No Collateral"
+        ]
         collateral_type = st.selectbox(
             "Collateral Type",
-            ["Property", "Fixed Deposits", "Stocks/Securities", "Vehicle", 
-             "Machinery", "Personal Guarantee", "No Collateral"]
+            collateral_options,
+            index=_safe_option_index(collateral_options, st.session_state.ui_collateral_type, "Property"),
+            key="ui_collateral_type"
         )
     
     with col3:
-        interest_rate = st.number_input("Expected Interest Rate (% p.a.)", min_value=0.0, value=12.0, step=0.5)
+        interest_rate = st.number_input(
+            "Expected Interest Rate (% p.a.)", min_value=0.0, value=float(st.session_state.ui_interest_rate),
+            step=0.5, key="ui_interest_rate"
+        )
     
     loan_details = {
         'loan_amount': loan_amount,
@@ -216,15 +364,18 @@ def credit_analysis_page():
     col1, col2, col3 = st.columns(3)
     
     with col1:
-        has_previous_loans = st.checkbox("Has Previous Loans", value=True)
+        has_previous_loans = st.checkbox("Has Previous Loans", value=bool(st.session_state.ui_has_previous_loans), key="ui_has_previous_loans")
     
     with col2:
-        has_defaults = st.checkbox("Has Previous Defaults", value=False)
+        has_defaults = st.checkbox("Has Previous Defaults", value=bool(st.session_state.ui_has_defaults), key="ui_has_defaults")
     
     with col3:
+        tax_options = ["Compliant", "Pending", "Non-Compliant", "Unknown"]
         tax_compliance = st.selectbox(
             "Tax Compliance Status",
-            ["Compliant", "Pending", "Non-Compliant", "Unknown"]
+            tax_options,
+            index=_safe_option_index(tax_options, st.session_state.ui_tax_compliance, "Compliant"),
+            key="ui_tax_compliance"
         )
     
     credit_history = {
@@ -615,7 +766,9 @@ def research_agent_page():
     st.header("🔎 Research Agent")
     st.markdown("Digital Credit Manager - Secondary & Primary Research")
     
-    company_name = st.text_input("Company Name to Research", value="Global Exports Pvt Ltd")
+    # Reuse extracted/entered company name from Credit Analysis when available.
+    st.session_state.setdefault('ui_company_name', "Global Exports Pvt Ltd")
+    company_name = st.text_input("Company Name to Research", value=st.session_state.ui_company_name, key="ui_company_name")
     
     if st.button("Run Research", type="primary"):
         with st.spinner("Gathering external intelligence..."):
@@ -799,12 +952,16 @@ def cibil_page():
     col1, col2 = st.columns(2)
     
     with col1:
-        company_name = st.text_input("Company Name", value="Global Exports Pvt Ltd")
-        cin = st.text_input("CIN (Optional)", value="", help="Company Identification Number")
+        st.session_state.setdefault('ui_company_name', "Global Exports Pvt Ltd")
+        st.session_state.setdefault('ui_cin', "")
+        company_name = st.text_input("Company Name", value=st.session_state.ui_company_name, key="ui_company_name")
+        cin = st.text_input("CIN (Optional)", value=st.session_state.ui_cin, key="ui_cin", help="Company Identification Number")
     
     with col2:
-        pan = st.text_input("PAN (Optional)", value="", help="Company PAN")
-        gstin = st.text_input("GSTIN (Optional)", value="", help="GST Registration Number")
+        st.session_state.setdefault('ui_pan', "")
+        st.session_state.setdefault('ui_gstin', "")
+        pan = st.text_input("PAN (Optional)", value=st.session_state.ui_pan, key="ui_pan", help="Company PAN")
+        gstin = st.text_input("GSTIN (Optional)", value=st.session_state.ui_gstin, key="ui_gstin", help="GST Registration Number")
     
     # Fetch report
     st.divider()
